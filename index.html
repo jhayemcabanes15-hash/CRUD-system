@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>To-Do CRUD System</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+        }
+    </style>
+</head>
+<body class="bg-gradient-to-br from-blue-50 to-indigo-100 min-h-screen">
+    <div id="app"></div>
+
+    <script>
+        // State management
+        let state = {
+            currentUser: null,
+            users: [],
+            todos: [],
+            searchTerm: '',
+            editingId: null,
+            editText: '',
+            editDate: '',
+            editTime: '',
+            newTodo: '',
+            newDate: '',
+            newTime: '',
+            isLogin: true,
+            username: '',
+            password: '',
+            error: ''
+        };
+
+        // Initialize data
+        function initData() {
+            const savedUsers = JSON.parse(localStorage.getItem('users') || '[]');
+            const savedTodos = JSON.parse(localStorage.getItem('todos') || '[]');
+            const savedUser = JSON.parse(localStorage.getItem('currentUser') || 'null');
+            
+            // Create default admin account if no users exist
+            if (savedUsers.length === 0) {
+                const adminUser = { id: 1, username: 'admin', password: 'admin123' };
+                savedUsers.push(adminUser);
+                localStorage.setItem('users', JSON.stringify(savedUsers));
+            }
+            
+            state.users = savedUsers;
+            state.todos = savedTodos;
+            state.currentUser = savedUser;
+        }
+
+        // Save data
+        function saveUsers() {
+            localStorage.setItem('users', JSON.stringify(state.users));
+        }
+
+        function saveTodos() {
+            localStorage.setItem('todos', JSON.stringify(state.todos));
+        }
+
+        function saveCurrentUser() {
+            localStorage.setItem('currentUser', JSON.stringify(state.currentUser));
+        }
+
+        // Auth functions
+        function handleAuth() {
+            state.error = '';
+
+            if (!state.username || !state.password) {
+                state.error = 'Please fill in all fields';
+                render();
+                return;
+            }
+
+            if (state.isLogin) {
+                const user = state.users.find(u => u.username === state.username && u.password === state.password);
+                if (user) {
+                    state.currentUser = user;
+                    state.username = '';
+                    state.password = '';
+                    saveCurrentUser();
+                } else {
+                    state.error = 'Invalid username or password';
+                }
+            } else {
+                if (state.users.find(u => u.username === state.username)) {
+                    state.error = 'Username already exists';
+                    render();
+                    return;
+                }
+                const newUser = { id: Date.now(), username: state.username, password: state.password };
+                state.users.push(newUser);
+                state.currentUser = newUser;
+                state.username = '';
+                state.password = '';
+                saveUsers();
+                saveCurrentUser();
+            }
+            render();
+        }
+
+        function handleLogout() {
+            state.currentUser = null;
+            state.searchTerm = '';
+            saveCurrentUser();
+            render();
+        }
+
+        // Todo functions
+        function addTodo() {
+            if (state.newTodo.trim() && state.newDate && state.newTime) {
+                const todo = {
+                    id: Date.now(),
+                    text: state.newTodo,
+                    date: state.newDate,
+                    time: state.newTime,
+                    completed: false,
+                    completedAt: null,
+                    userId: state.currentUser.id,
+                    createdAt: new Date().toISOString()
+                };
+                state.todos.push(todo);
+                state.newTodo = '';
+                state.newDate = '';
+                state.newTime = '';
+                saveTodos();
+                render();
+            }
+        }
+
+        function deleteTodo(id) {
+            state.todos = state.todos.filter(t => t.id !== id);
+            saveTodos();
+            render();
+        }
+
+        function toggleComplete(id) {
+            state.todos = state.todos.map(t => 
+                t.id === id ? { 
+                    ...t, 
+                    completed: !t.completed,
+                    completedAt: !t.completed ? new Date().toISOString() : null
+                } : t
+            );
+            saveTodos();
+            render();
+        }
+
+        function startEdit(todo) {
+            state.editingId = todo.id;
+            state.editText = todo.text;
+            state.editDate = todo.date;
+            state.editTime = todo.time;
+            render();
+        }
+
+        function saveEdit() {
+            if (state.editText.trim() && state.editDate && state.editTime) {
+                state.todos = state.todos.map(t => 
+                    t.id === state.editingId ? { ...t, text: state.editText, date: state.editDate, time: state.editTime } : t
+                );
+                state.editingId = null;
+                state.editText = '';
+                state.editDate = '';
+                state.editTime = '';
+                saveTodos();
+                render();
+            }
+        }
+
+        function cancelEdit() {
+            state.editingId = null;
+            state.editText = '';
+            state.editDate = '';
+            state.editTime = '';
+            render();
+        }
+
+        // Format functions
+        function formatDate(dateStr) {
+            const date = new Date(dateStr);
+            return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+        }
+
+        function formatTime(timeStr) {
+            const [hours, minutes] = timeStr.split(':');
+            const hour = parseInt(hours);
+            const ampm = hour >= 12 ? 'PM' : 'AM';
+            const displayHour = hour % 12 || 12;
+            return `${displayHour}:${minutes} ${ampm}`;
+        }
+
+        function formatCompletedTime(isoString) {
+            const date = new Date(isoString);
+            return date.toLocaleString('en-US', { 
+                month: 'short', 
+                day: 'numeric', 
+                hour: 'numeric', 
+                minute: '2-digit',
+                hour12: true 
+            });
+        }
+
+        // Get filtered todos
+        function getFilteredTodos() {
+            const userTodos = state.todos.filter(t => t.userId === state.currentUser?.id);
+            return userTodos.filter(t => 
+                t.text.toLowerCase().includes(state.searchTerm.toLowerCase())
+            );
+        }
+
+        // SVG Icons
+        const icons = {
+            user: '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>',
+            logout: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>',
+            search: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.35-4.35"></path></svg>',
+            plus: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>',
+            calendar: '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>',
+            clock: '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>',
+            edit: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>',
+            trash: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>',
+            check: '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>',
+            x: '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>'
+        };
+
+        // Render function
+        function render() {
+            const app = document.getElementById('app');
+            
+            if (!state.currentUser) {
+                app.innerHTML = `
+                    <div class="min-h-screen flex items-center justify-center p-4">
+                        <div class="bg-white rounded-lg shadow-xl p-8 w-full max-w-md">
+                            <div class="text-center mb-8">
+                                <div class="bg-indigo-600 w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4">
+                                    ${icons.user}
+                                </div>
+                                <h1 class="text-3xl font-bold text-gray-800">
+                                    ${state.isLogin ? 'Welcome Back' : 'Create Account'}
+                                </h1>
+                                <p class="text-gray-600 mt-2">
+                                    ${state.isLogin ? 'Sign in to manage your tasks' : 'Register to get started'}
+                                </p>
+                            </div>
+
+                            ${state.error ? `
+                                <div class="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded mb-4">
+                                    ${state.error}
+                                </div>
+                            ` : ''}
+
+                            <div class="space-y-4">
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-2">Username</label>
+                                    <input type="text" id="username" value="${state.username}" 
+                                        class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent" 
+                                        placeholder="Enter username">
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-2">Password</label>
+                                    <input type="password" id="password" value="${state.password}" 
+                                        class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent" 
+                                        placeholder="Enter password">
+                                </div>
+                                <button onclick="handleAuth()" class="w-full bg-indigo-600 text-white py-3 rounded-lg hover:bg-indigo-700 transition-colors font-medium">
+                                    ${state.isLogin ? 'Sign In' : 'Register'}
+                                </button>
+                            </div>
+
+                            <div class="mt-6 text-center">
+                                <button onclick="state.isLogin = !state.isLogin; state.error = ''; render();" class="text-indigo-600 hover:text-indigo-700 font-medium">
+                                    ${state.isLogin ? "Don't have an account? Register" : 'Already have an account? Sign in'}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                `;
+
+                document.getElementById('username').addEventListener('input', (e) => {
+                    state.username = e.target.value;
+                });
+                document.getElementById('password').addEventListener('input', (e) => {
+                    state.password = e.target.value;
+                });
+            } else {
+                const filteredTodos = getFilteredTodos();
+                
+                app.innerHTML = `
+                    <div class="p-4">
+                        <div class="max-w-4xl mx-auto">
+                            <!-- Header -->
+                            <div class="bg-white rounded-lg shadow-md p-6 mb-6">
+                                <div class="flex items-center justify-between">
+                                    <div class="flex items-center gap-3">
+                                        <div class="bg-indigo-600 w-12 h-12 rounded-full flex items-center justify-center">
+                                            ${icons.user}
+                                        </div>
+                                        <div>
+                                            <h1 class="text-2xl font-bold text-gray-800">My Tasks</h1>
+                                            <p class="text-gray-600">Welcome, ${state.currentUser.username}</p>
+                                        </div>
+                                    </div>
+                                    <button onclick="handleLogout()" class="flex items-center gap-2 px-4 py-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors">
+                                        ${icons.logout}
+                                        Logout
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Search Bar -->
+                            <div class="bg-white rounded-lg shadow-md p-6 mb-6">
+                                <div class="relative">
+                                    <div class="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400">
+                                        ${icons.search}
+                                    </div>
+                                    <input type="text" id="searchTerm" value="${state.searchTerm}" 
+                                        placeholder="Search tasks..." 
+                                        class="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent">
+                                </div>
+                            </div>
+
+                            <!-- Add Todo -->
+                            <div class="bg-white rounded-lg shadow-md p-6 mb-6">
+                                <h3 class="text-lg font-semibold text-gray-800 mb-4">Add New Task</h3>
+                                <div class="space-y-3">
+                                    <input type="text" id="newTodo" value="${state.newTodo}" 
+                                        placeholder="Task description..." 
+                                        class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent">
+                                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        <div class="relative">
+                                            <div class="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400">
+                                                ${icons.calendar}
+                                            </div>
+                                            <input type="date" id="newDate" value="${state.newDate}" 
+                                                class="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent">
+                                        </div>
+                                        <div class="relative">
+                                            <div class="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400">
+                                                ${icons.clock}
+                                            </div>
+                                            <input type="time" id="newTime" value="${state.newTime}" 
+                                                class="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent">
+                                        </div>
+                                    </div>
+                                    <button onclick="addTodo()" class="w-full bg-indigo-600 text-white px-6 py-3 rounded-lg hover:bg-indigo-700 transition-colors flex items-center justify-center gap-2 font-medium">
+                                        ${icons.plus}
+                                        Add Task
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Todo List -->
+                            <div class="bg-white rounded-lg shadow-md p-6">
+                                <h2 class="text-xl font-semibold text-gray-800 mb-4">Tasks (${filteredTodos.length})</h2>
+
+                                ${filteredTodos.length === 0 ? `
+                                    <div class="text-center py-12">
+                                        <p class="text-gray-500 text-lg">
+                                            ${state.searchTerm ? 'No tasks found matching your search' : 'No tasks yet. Add one to get started!'}
+                                        </p>
+                                    </div>
+                                ` : `
+                                    <div class="space-y-3">
+                                        ${filteredTodos.map(todo => `
+                                            <div class="p-4 border rounded-lg transition-all ${todo.completed ? 'bg-green-50 border-green-200' : 'bg-white border-gray-200 hover:shadow-md'}">
+                                                ${state.editingId === todo.id ? `
+                                                    <div class="space-y-3">
+                                                        <input type="text" id="editText" value="${state.editText}" 
+                                                            class="w-full px-3 py-2 border border-gray-300 rounded focus:ring-2 focus:ring-indigo-500 focus:border-transparent">
+                                                        <div class="grid grid-cols-2 gap-3">
+                                                            <input type="date" id="editDate" value="${state.editDate}" 
+                                                                class="px-3 py-2 border border-gray-300 rounded focus:ring-2 focus:ring-indigo-500 focus:border-transparent">
+                                                            <input type="time" id="editTime" value="${state.editTime}" 
+                                                                class="px-3 py-2 border border-gray-300 rounded focus:ring-2 focus:ring-indigo-500 focus:border-transparent">
+                                                        </div>
+                                                        <div class="flex gap-2">
+                                                            <button onclick="saveEdit()" class="flex-1 bg-green-600 text-white py-2 px-4 rounded-lg hover:bg-green-700 transition-colors flex items-center justify-center gap-2">
+                                                                ${icons.check} Save
+                                                            </button>
+                                                            <button onclick="cancelEdit()" class="flex-1 bg-gray-200 text-gray-700 py-2 px-4 rounded-lg hover:bg-gray-300 transition-colors flex items-center justify-center gap-2">
+                                                                ${icons.x} Cancel
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                ` : `
+                                                    <div class="flex items-start gap-3">
+                                                        <input type="checkbox" ${todo.completed ? 'checked' : ''} 
+                                                            onchange="toggleComplete(${todo.id})"
+                                                            class="w-5 h-5 mt-1 text-indigo-600 rounded focus:ring-2 focus:ring-indigo-500">
+                                                        <div class="flex-1">
+                                                            <p class="text-lg ${todo.completed ? 'line-through text-gray-500' : 'text-gray-800'}">
+                                                                ${todo.text}
+                                                            </p>
+                                                            <div class="flex flex-wrap gap-3 mt-2 text-sm">
+                                                                <div class="flex items-center gap-1 text-gray-600">
+                                                                    ${icons.calendar}
+                                                                    <span>${formatDate(todo.date)}</span>
+                                                                </div>
+                                                                <div class="flex items-center gap-1 text-gray-600">
+                                                                    ${icons.clock}
+                                                                    <span>${formatTime(todo.time)}</span>
+                                                                </div>
+                                                            </div>
+                                                            ${todo.completed && todo.completedAt ? `
+                                                                <div class="mt-2 text-sm text-green-700 bg-green-100 inline-block px-2 py-1 rounded">
+                                                                    ✓ Completed on ${formatCompletedTime(todo.completedAt)}
+                                                                </div>
+                                                            ` : ''}
+                                                        </div>
+                                                        <div class="flex gap-2">
+                                                            <button onclick='startEdit(${JSON.stringify(todo).replace(/'/g, "\\'")})'
+                                                                class="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors">
+                                                                ${icons.edit}
+                                                            </button>
+                                                            <button onclick="deleteTodo(${todo.id})" 
+                                                                class="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors">
+                                                                ${icons.trash}
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                `}
+                                            </div>
+                                        `).join('')}
+                                    </div>
+                                `}
+                            </div>
+                        </div>
+                    </div>
+                `;
+
+                // Add event listeners for todo screen
+                const searchInput = document.getElementById('searchTerm');
+                if (searchInput) {
+                    searchInput.addEventListener('input', (e) => {
+                        state.searchTerm = e.target.value;
+                        render();
+                    });
+                }
+
+                const newTodoInput = document.getElementById('newTodo');
+                if (newTodoInput) {
+                    newTodoInput.addEventListener('input', (e) => {
+                        state.newTodo = e.target.value;
+                    });
+                }
+
+                const newDateInput = document.getElementById('newDate');
+                if (newDateInput) {
+                    newDateInput.addEventListener('input', (e) => {
+                        state.newDate = e.target.value;
+                    });
+                }
+
+                const newTimeInput = document.getElementById('newTime');
+                if (newTimeInput) {
+                    newTimeInput.addEventListener('input', (e) => {
+                        state.newTime = e.target.value;
+                    });
+                }
+
+                const editTextInput = document.getElementById('editText');
+                if (editTextInput) {
+                    editTextInput.addEventListener('input', (e) => {
+                        state.editText = e.target.value;
+                    });
+                }
+
+                const editDateInput = document.getElementById('editDate');
+                if (editDateInput) {
+                    editDateInput.addEventListener('input', (e) => {
+                        state.editDate = e.target.value;
+                    });
+                }
+
+                const editTimeInput = document.getElementById('editTime');
+                if (editTimeInput) {
+                    editTimeInput.addEventListener('input', (e) => {
+                        state.editTime = e.target.value;
+                    });
+                }
+            }
+        }
+
+        // Initialize and render
+        initData();
+        render();
+    </script>
+</body>
+</html>
